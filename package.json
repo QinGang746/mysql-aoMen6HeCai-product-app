@@ -1,0 +1,25 @@
+{
+  "name": "aomen6hecai-mobile-shell",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "sync": "cap sync",
+    "sync:android": "cap sync android",
+    "sync:ios": "cap sync ios",
+    "add:android": "cap add android",
+    "add:ios": "cap add ios",
+    "open:android": "cap open android",
+    "open:ios": "cap open ios",
+    "assets:android": "capacitor-assets generate --android --iconBackgroundColor \"#4f7fc0\" --splashBackgroundColor \"#4f7fc0\"",
+    "assets:ios": "capacitor-assets generate --ios --iconBackgroundColor \"#4f7fc0\" --splashBackgroundColor \"#4f7fc0\""
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1"
+  }
+}

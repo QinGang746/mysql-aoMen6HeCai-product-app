@@ -1,0 +1,108 @@
+name: Build unsigned iOS IPA
+
+# 用途：在没有 Mac 的情况下，用 GitHub 的 macOS runner 生成未签名 IPA。
+# 产物需要在本机 Windows 上用 Sideloadly / AltStore 配合免费 Apple ID 签名后装到 iPhone。
+#
+# 触发：仓库 Actions 页面手动 Run workflow，或 push 到 main 且改动以下文件时。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'capacitor.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor-www/**'
+      - '.github/workflows/build-ios-unsigned.yml'
+
+jobs:
+  build-ios:
+    # 用最新 macOS 镜像以拿到较新的 Xcode；如某天镜像有问题，可改成 macos-15
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Show toolchain versions
+        run: |
+          node -v
+          npm -v
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install CocoaPods if missing
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          pod --version
+
+      - name: Add iOS platform and sync
+        run: |
+          if [ ! -d ios ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Allow HTTP server in Info.plist (ATS exception)
+        # 当前服务器是 http://47.109.81.202:3000；iOS 默认拦截明文请求。
+        # 换成 HTTPS 域名后应删除这段，提高安全性。
+        run: |
+          PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$PLIST"
+
+      - name: Build unsigned .app
+        run: |
+          set -euo pipefail
+          cd ios/App
+          if [ -d App.xcworkspace ]; then
+            BUILD=( -workspace App.xcworkspace )
+          else
+            BUILD=( -project App.xcodeproj )
+          fi
+          xcodebuild "${BUILD[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "没有找到 .app 产物" >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/Payload" "$GITHUB_WORKSPACE/dist"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry "$GITHUB_WORKSPACE/dist/App-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/dist/App-unsigned.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-unsigned-ipa
+          path: dist/App-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
