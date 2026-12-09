@@ -39,8 +39,20 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Point lockfile at public npm registry
+        # package-lock.json 的 tarball 地址指向公司内网源 npm.nie.netease.com，
+        # GitHub runner 无法访问。这里只改 CI 里的临时副本，不改仓库文件。
+        run: |
+          sed -i 's#https://npm.nie.netease.com/#https://registry.npmjs.org/#g' package-lock.json
+          left=$(grep -c 'npm.nie.netease.com' package-lock.json || true)
+          echo "internal registry refs left: ${left:-0}"
+          if [ "${left:-0}" != "0" ]; then
+            echo "仍有内网 npm 源，终止" >&2
+            exit 1
+          fi
+
       - name: Install npm dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org/
 
       - name: Install CocoaPods if missing
         run: |
