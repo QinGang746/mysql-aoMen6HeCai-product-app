@@ -42,14 +42,18 @@ jobs:
       - name: Point lockfile at public npm registry
         # package-lock.json 的 tarball 地址指向公司内网源 npm.nie.netease.com，
         # GitHub runner 无法访问。这里只改 CI 里的临时副本，不改仓库文件。
+        # 用 Node 替换（macOS 的 BSD sed 不支持 Linux 的 sed -i 写法）。
         run: |
-          sed -i 's#https://npm.nie.netease.com/#https://registry.npmjs.org/#g' package-lock.json
-          left=$(grep -c 'npm.nie.netease.com' package-lock.json || true)
-          echo "internal registry refs left: ${left:-0}"
-          if [ "${left:-0}" != "0" ]; then
-            echo "仍有内网 npm 源，终止" >&2
-            exit 1
-          fi
+          node -e "
+          const fs = require('fs');
+          const file = 'package-lock.json';
+          let s = fs.readFileSync(file, 'utf8');
+          s = s.split('https://npm.nie.netease.com/').join('https://registry.npmjs.org/');
+          fs.writeFileSync(file, s);
+          const left = (s.match(/npm\.nie\.netease\.com/g) || []).length;
+          console.log('internal registry refs left: ' + left);
+          if (left) process.exit(1);
+          "
 
       - name: Install npm dependencies
         run: npm ci --no-audit --no-fund --registry=https://registry.npmjs.org/
